@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Dino Runner Pro+</title>
+  <style>
+    body {
+      margin: 0;
+      background: #f5f5f5;
+      font-family: Arial;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    h1 {
+      margin: 20px 0 10px;
+    }
+
+    #container {
+      position: relative;
+    }
+
+    canvas {
+      background: #fff;
+      border: 1px solid #ddd;
+    }
+
+    #menu {
+      position: absolute;
+      width: 800px;
+      height: 200px;
+      background: rgba(255,255,255,0.95);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+    }
+
+    button {
+      padding: 10px 20px;
+      font-size: 16px;
+      border: none;
+      background: black;
+      color: white;
+      cursor: pointer;
+      margin-top: 10px;
+    }
+
+    #score {
+      position: absolute;
+      top: 5px;
+      right: 10px;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+
+<h1>🦖 Dino Runner Pro+</h1>
+
+<div id="container">
+  <div id="menu">
+    <h2>Start Game</h2>
+    <p>Press SPACE to jump</p>
+    <button onclick="startGame()">Start</button>
+  </div>
+
+  <div id="score">Score: 0</div>
+  <canvas id="gameCanvas" width="800" height="200"></canvas>
+</div>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+const menu = document.getElementById("menu");
+const scoreDisplay = document.getElementById("score");
+
+let running = false;
+let gameOver = false;
+let frame = 0;
+let score = 0;
+
+// Dino
+let dino = {
+  x: 60,
+  y: 0,
+  w: 44,
+  h: 44,
+  dy: 0,
+  gravity: 0.6,
+  jump: -12,
+  grounded: true,
+  color: "black"
+};
+
+let obstacles = [];
+let clouds = [];
+
+// CURVED GROUND
+function groundY(x) {
+  return 160 + Math.sin((frame + x) * 0.02) * 10;
+}
+
+// Controls
+document.addEventListener("keydown", e => {
+  if (e.code === "Space" && dino.grounded && running) {
+    dino.dy = dino.jump;
+    dino.grounded = false;
+  }
+});
+
+// Start
+function startGame() {
+  menu.style.display = "none";
+  running = true;
+  loop();
+}
+
+// Restart
+function restartGame() {
+  location.reload();
+}
+
+// Dino color change over time
+function updateColor() {
+  let colors = ["black", "blue", "purple", "red", "green"];
+  dino.color = colors[Math.floor(score / 200) % colors.length];
+}
+
+// Draw Dino
+function drawDino() {
+  ctx.fillStyle = dino.color;
+
+  ctx.fillRect(dino.x, dino.y + 10, 30, 20);
+  ctx.fillRect(dino.x + 20, dino.y, 20, 15);
+
+  ctx.fillStyle = "white";
+  ctx.fillRect(dino.x + 32, dino.y + 4, 3, 3);
+
+  ctx.fillStyle = dino.color;
+  ctx.fillRect(dino.x + 5, dino.y + 30, 6, 10);
+  ctx.fillRect(dino.x + 18, dino.y + 30, 6, 10);
+
+  ctx.fillRect(dino.x - 10, dino.y + 15, 15, 5);
+}
+
+// Cactus
+function drawCactus(x, y) {
+  ctx.fillStyle = "green";
+  ctx.fillRect(x, y, 12, 40);
+  ctx.fillRect(x - 6, y + 10, 6, 10);
+  ctx.fillRect(x + 12, y + 15, 6, 10);
+}
+
+// Clouds
+function drawCloud(x, y) {
+  ctx.fillStyle = "#ccc";
+  ctx.fillRect(x, y, 30, 10);
+  ctx.fillRect(x + 10, y - 5, 20, 10);
+}
+
+// Update
+function update() {
+  if (!running || gameOver) return;
+
+  frame++;
+  score++;
+  scoreDisplay.textContent = "Score: " + score;
+
+  updateColor();
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Draw curved ground
+  ctx.beginPath();
+  for (let x = 0; x < canvas.width; x++) {
+    let y = groundY(x);
+    if (x === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+
+  // Clouds
+  if (frame % 180 === 0) {
+    clouds.push({ x: canvas.width, y: 40 + Math.random() * 40 });
+  }
+
+  clouds.forEach((c, i) => {
+    c.x -= 1;
+    drawCloud(c.x, c.y);
+    if (c.x < -50) clouds.splice(i, 1);
+  });
+
+  // Physics with curved ground
+  let ground = groundY(dino.x);
+
+  dino.dy += dino.gravity;
+  dino.y += dino.dy;
+
+  if (dino.y >= ground - dino.h) {
+    dino.y = ground - dino.h;
+    dino.dy = 0;
+    dino.grounded = true;
+  }
+
+  drawDino();
+
+  // Difficulty scaling
+  let speed = 4 + frame / 400;
+
+  // Obstacles
+  if (frame % Math.max(60, 120 - Math.floor(frame / 100)) === 0) {
+    obstacles.push({ x: canvas.width });
+  }
+
+  obstacles.forEach((obs, i) => {
+    let y = groundY(obs.x) - 40;
+
+    obs.x -= speed;
+    drawCactus(obs.x, y);
+
+    if (
+      dino.x < obs.x + 18 &&
+      dino.x + dino.w > obs.x &&
+      dino.y < y + 40 &&
+      dino.y + dino.h > y
+    ) {
+      gameOver = true;
+      showGameOver();
+    }
+
+    if (obs.x < -20) obstacles.splice(i, 1);
+  });
+}
+
+// Game Over
+function showGameOver() {
+  menu.style.display = "flex";
+  menu.innerHTML = `
+    <h2>Game Over</h2>
+    <p>Score: ${score}</p>
+    <button onclick="restartGame()">Restart</button>
+  `;
+}
+
+// Loop
+function loop() {
+  update();
+  if (!gameOver) requestAnimationFrame(loop);
+}
+</script>
+
+</body>
+</html>
