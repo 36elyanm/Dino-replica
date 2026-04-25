@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dino Runner — MiniGames</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="game-page-header">
+  <a class="back-link" href="index.html">&#8592; Back</a>
+  <span class="page-game-title">🦖 Dino Runner</span>
+</header>
+
+<div class="game-area">
+  <div class="canvas-wrap">
+    <div class="score-badge" id="scoreBadge">Score: 0</div>
+    <canvas id="gameCanvas" width="800" height="200"></canvas>
+
+    <div class="game-overlay" id="overlay">
+      <h2 id="overlayTitle">Dino Runner</h2>
+      <p id="overlayMsg" style="color:#5f6368;font-size:15px;">Jump over cacti and survive!</p>
+      <div id="overlayScore" class="overlay-score" style="display:none"></div>
+      <button class="btn btn-blue" id="overlayBtn" onclick="startGame()">&#9654; Start Game</button>
+      <p class="overlay-hint">or press <kbd>Space</kbd></p>
+    </div>
+  </div>
+
+  <div class="controls-row">
+    <span><kbd>Space</kbd> Jump</span>
+  </div>
+</div>
+
+<script>
+const canvas  = document.getElementById('gameCanvas');
+const ctx     = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const oTitle  = document.getElementById('overlayTitle');
+const oMsg    = document.getElementById('overlayMsg');
+const oScore  = document.getElementById('overlayScore');
+const oBtn    = document.getElementById('overlayBtn');
+const scoreEl = document.getElementById('scoreBadge');
+
+const W = canvas.width, H = canvas.height;
+const COLORS = ['#202124','#1a73e8','#9334e6','#d93025','#34a853'];
+
+let st, rafId;
+
+function resetState() {
+  st = {
+    running: false, over: false, frame: 0, score: 0,
+    dino: { x:60, y:0, w:44, h:44, dy:0, gravity:0.6, jump:-12, grounded:true },
+    obstacles: [], clouds: []
+  };
+  scoreEl.textContent = 'Score: 0';
+}
+
+function groundY(x) {
+  return 158 + Math.sin((st.frame + x) * 0.02) * 10;
+}
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (!st.running && !st.over) { startGame(); return; }
+    if (st.dino.grounded && st.running) {
+      st.dino.dy = st.dino.jump;
+      st.dino.grounded = false;
+    }
+  }
+});
+
+function startGame() {
+  resetState();
+  overlay.style.display = 'none';
+  st.running = true;
+  if (rafId) cancelAnimationFrame(rafId);
+  rafId = requestAnimationFrame(loop);
+}
+
+function endGame() {
+  st.running = false;
+  st.over = true;
+  oTitle.textContent = 'Game Over';
+  oMsg.textContent   = '';
+  oScore.textContent = 'Score: ' + st.score;
+  oScore.style.display = '';
+  oBtn.textContent   = '&#9654; Play Again';
+  oBtn.onclick       = startGame;
+  overlay.style.display = 'flex';
+}
+
+function dinoColor() {
+  return COLORS[Math.floor(st.score / 200) % COLORS.length];
+}
+
+function drawDino() {
+  const d = st.dino, c = dinoColor();
+  ctx.fillStyle = c;
+  ctx.fillRect(d.x,      d.y + 10, 30, 20);
+  ctx.fillRect(d.x + 20, d.y,       20, 15);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(d.x + 32, d.y + 4,   3,  3);
+  ctx.fillStyle = c;
+  ctx.fillRect(d.x + 5,  d.y + 30,  6, 10);
+  ctx.fillRect(d.x + 18, d.y + 30,  6, 10);
+  ctx.fillRect(d.x - 10, d.y + 15, 15,  5);
+}
+
+function drawCactus(x, y) {
+  ctx.fillStyle = '#34a853';
+  ctx.fillRect(x,      y,      12, 40);
+  ctx.fillRect(x - 6,  y + 10,  6, 10);
+  ctx.fillRect(x + 12, y + 15,  6, 10);
+}
+
+function drawCloud(x, y) {
+  ctx.fillStyle = '#dadce0';
+  ctx.fillRect(x,      y,      30, 10);
+  ctx.fillRect(x + 10, y - 5,  20, 10);
+}
+
+function update() {
+  if (!st.running || st.over) return;
+  st.frame++;
+  st.score++;
+  scoreEl.textContent = 'Score: ' + st.score;
+
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, W, H);
+
+  // Ground line
+  ctx.strokeStyle = '#9aa0a6';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  for (let x = 0; x < W; x++) {
+    x === 0 ? ctx.moveTo(x, groundY(x)) : ctx.lineTo(x, groundY(x));
+  }
+  ctx.stroke();
+
+  // Clouds
+  if (st.frame % 180 === 0)
+    st.clouds.push({ x: W, y: 28 + Math.random() * 38 });
+  st.clouds = st.clouds.filter(c => c.x > -50);
+  st.clouds.forEach(c => { c.x -= 1; drawCloud(c.x, c.y); });
+
+  // Dino physics
+  const d = st.dino, gnd = groundY(d.x);
+  d.dy += d.gravity;
+  d.y  += d.dy;
+  if (d.y >= gnd - d.h) { d.y = gnd - d.h; d.dy = 0; d.grounded = true; }
+  drawDino();
+
+  // Obstacles
+  const speed      = 4 + st.frame / 400;
+  const spawnRate  = Math.max(58, 120 - Math.floor(st.frame / 100));
+  if (st.frame % spawnRate === 0) st.obstacles.push({ x: W });
+  st.obstacles = st.obstacles.filter(o => o.x > -20);
+
+  st.obstacles.forEach(obs => {
+    obs.x -= speed;
+    const oy = groundY(obs.x) - 40;
+    drawCactus(obs.x, oy);
+    if (d.x < obs.x + 18 && d.x + d.w > obs.x && d.y < oy + 40 && d.y + d.h > oy)
+      endGame();
+  });
+}
+
+function loop() {
+  update();
+  if (st.running && !st.over) rafId = requestAnimationFrame(loop);
+}
+
+resetState();
+</script>
+
+</body>
+</html>

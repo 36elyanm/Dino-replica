@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pong vs AI — MiniGames</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="game-page-header">
+  <a class="back-link" href="index.html">&#8592; Back</a>
+  <span class="page-game-title">🏓 Pong vs AI</span>
+</header>
+
+<div class="game-area">
+  <div class="canvas-wrap">
+    <canvas id="gameCanvas" width="700" height="420"></canvas>
+
+    <div class="game-overlay" id="overlay">
+      <h2 id="overlayTitle">Pong vs AI</h2>
+      <p id="overlayMsg" style="color:#5f6368;font-size:15px;">First to 7 points wins!</p>
+      <div id="overlayScore" class="overlay-score" style="display:none"></div>
+      <button class="btn btn-blue" id="overlayBtn" onclick="startGame()">&#9654; Start Game</button>
+      <p class="overlay-hint">or press <kbd>Space</kbd></p>
+    </div>
+  </div>
+
+  <div class="controls-row">
+    <span>&#128432; Mouse (or <kbd>W</kbd><kbd>S</kbd>) to move your paddle</span>
+    <span style="color:#4285F4">&#9646; You = Blue</span>
+    <span style="color:#ea4335">&#9646; AI = Red</span>
+  </div>
+</div>
+
+<script>
+const canvas  = document.getElementById('gameCanvas');
+const ctx     = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const oTitle  = document.getElementById('overlayTitle');
+const oMsg    = document.getElementById('overlayMsg');
+const oScore  = document.getElementById('overlayScore');
+const oBtn    = document.getElementById('overlayBtn');
+
+const W = canvas.width, H = canvas.height;
+const PAD_W = 12, PAD_H = 80, BALL_R = 10, WIN_SCORE = 7;
+
+let playerPad, aiPad, ball, scores, running, over, rafId;
+let mouseY = H/2, wDown = false, sDown = false;
+
+function rrect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x+r, y);
+  ctx.lineTo(x+w-r, y); ctx.quadraticCurveTo(x+w, y,   x+w, y+r);
+  ctx.lineTo(x+w, y+h-r); ctx.quadraticCurveTo(x+w, y+h, x+w-r, y+h);
+  ctx.lineTo(x+r, y+h); ctx.quadraticCurveTo(x,   y+h, x,   y+h-r);
+  ctx.lineTo(x, y+r); ctx.quadraticCurveTo(x,   y,   x+r, y);
+  ctx.closePath();
+}
+
+function resetBall(dir) {
+  ball = { x: W/2, y: H/2, r: BALL_R, dx: 4 * dir, dy: (Math.random() - 0.5) * 6 };
+}
+
+function resetState() {
+  playerPad = { x: 24,          y: H/2 - PAD_H/2, w: PAD_W, h: PAD_H };
+  aiPad     = { x: W - 24 - PAD_W, y: H/2 - PAD_H/2, w: PAD_W, h: PAD_H };
+  scores    = { player: 0, ai: 0 };
+  running   = false;
+  over      = false;
+  resetBall(-1);
+  draw();
+}
+
+function startGame() {
+  if (rafId) cancelAnimationFrame(rafId);
+  resetState();
+  overlay.style.display = 'none';
+  running = true;
+  rafId = requestAnimationFrame(loop);
+}
+
+function endGame(playerWon) {
+  running = false;
+  over    = true;
+  oTitle.textContent    = playerWon ? '🎉 You Win!' : '🤖 AI Wins!';
+  oMsg.textContent      = '';
+  oScore.textContent    = scores.player + ' — ' + scores.ai;
+  oScore.style.display  = '';
+  oBtn.textContent      = '&#9654; Play Again';
+  oBtn.onclick          = startGame;
+  overlay.style.display = 'flex';
+}
+
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  mouseY = e.clientY - rect.top;
+});
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'KeyW' || e.code === 'ArrowUp')   { wDown = true; e.preventDefault(); }
+  if (e.code === 'KeyS' || e.code === 'ArrowDown')  { sDown = true; e.preventDefault(); }
+  if (e.code === 'Space') { e.preventDefault(); if (!running) startGame(); }
+});
+document.addEventListener('keyup', e => {
+  if (e.code === 'KeyW' || e.code === 'ArrowUp')   wDown = false;
+  if (e.code === 'KeyS' || e.code === 'ArrowDown')  sDown = false;
+});
+
+function update() {
+  if (!running || over) return;
+
+  // Player paddle
+  if (wDown)      playerPad.y = Math.max(0, playerPad.y - 6);
+  else if (sDown) playerPad.y = Math.min(H - PAD_H, playerPad.y + 6);
+  else {
+    const target = mouseY - PAD_H/2;
+    playerPad.y += (target - playerPad.y) * 0.14;
+    playerPad.y = Math.max(0, Math.min(H - PAD_H, playerPad.y));
+  }
+
+  // AI paddle — tracks ball with a speed cap (beatable)
+  const aiCenter = aiPad.y + PAD_H/2;
+  const aiSpeed  = 4.2;
+  if      (ball.y < aiCenter - 4) aiPad.y -= aiSpeed;
+  else if (ball.y > aiCenter + 4) aiPad.y += aiSpeed;
+  aiPad.y = Math.max(0, Math.min(H - PAD_H, aiPad.y));
+
+  ball.x += ball.dx;
+  ball.y += ball.dy;
+
+  // Top / bottom walls
+  if (ball.y - ball.r < 0)    { ball.y = ball.r;    ball.dy =  Math.abs(ball.dy); }
+  if (ball.y + ball.r > H)    { ball.y = H - ball.r; ball.dy = -Math.abs(ball.dy); }
+
+  // Player paddle hit
+  if (
+    ball.dx < 0 &&
+    ball.x - ball.r <= playerPad.x + playerPad.w &&
+    ball.x + ball.r >= playerPad.x &&
+    ball.y + ball.r >= playerPad.y &&
+    ball.y - ball.r <= playerPad.y + PAD_H
+  ) {
+    ball.x  = playerPad.x + playerPad.w + ball.r;
+    const rel = (ball.y - (playerPad.y + PAD_H/2)) / (PAD_H/2);
+    ball.dy = rel * 6;
+    ball.dx = Math.min(10, Math.abs(ball.dx) * 1.06);
+  }
+
+  // AI paddle hit
+  if (
+    ball.dx > 0 &&
+    ball.x + ball.r >= aiPad.x &&
+    ball.x - ball.r <= aiPad.x + aiPad.w &&
+    ball.y + ball.r >= aiPad.y &&
+    ball.y - ball.r <= aiPad.y + PAD_H
+  ) {
+    ball.x  = aiPad.x - ball.r;
+    const rel = (ball.y - (aiPad.y + PAD_H/2)) / (PAD_H/2);
+    ball.dy = rel * 6;
+    ball.dx = -Math.min(10, Math.abs(ball.dx) * 1.06);
+  }
+
+  // Scoring
+  if (ball.x + ball.r < 0) {
+    scores.ai++;
+    if (scores.ai >= WIN_SCORE) { endGame(false); return; }
+    resetBall(-1);
+  } else if (ball.x - ball.r > W) {
+    scores.player++;
+    if (scores.player >= WIN_SCORE) { endGame(true); return; }
+    resetBall(1);
+  }
+
+  draw();
+}
+
+function draw() {
+  ctx.fillStyle = '#1a1a2e';
+  ctx.fillRect(0, 0, W, H);
+
+  // Center dashed line
+  ctx.strokeStyle = 'rgba(255,255,255,.18)';
+  ctx.lineWidth   = 2;
+  ctx.setLineDash([12, 10]);
+  ctx.beginPath();
+  ctx.moveTo(W/2, 0);
+  ctx.lineTo(W/2, H);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Score display (in canvas)
+  ctx.fillStyle = 'rgba(255,255,255,.45)';
+  ctx.font      = '56px system-ui';
+  ctx.textAlign = 'right';
+  ctx.fillText(scores.player, W/2 - 30, 68);
+  ctx.textAlign = 'left';
+  ctx.fillText(scores.ai,     W/2 + 30, 68);
+
+  // Win indicator dots
+  for (let i = 0; i < WIN_SCORE; i++) {
+    ctx.fillStyle = i < scores.player ? '#4285F4' : 'rgba(255,255,255,.12)';
+    ctx.beginPath();
+    ctx.arc(W/2 - 30 - i*14, 84, 4, 0, Math.PI*2);
+    ctx.fill();
+  }
+  for (let i = 0; i < WIN_SCORE; i++) {
+    ctx.fillStyle = i < scores.ai ? '#ea4335' : 'rgba(255,255,255,.12)';
+    ctx.beginPath();
+    ctx.arc(W/2 + 30 + i*14, 84, 4, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  // Player paddle (blue)
+  ctx.fillStyle  = '#4285F4';
+  ctx.shadowColor = '#4285F4';
+  ctx.shadowBlur  = 14;
+  rrect(playerPad.x, playerPad.y, PAD_W, PAD_H, 6);
+  ctx.fill();
+
+  // AI paddle (red)
+  ctx.fillStyle  = '#ea4335';
+  ctx.shadowColor = '#ea4335';
+  rrect(aiPad.x, aiPad.y, PAD_W, PAD_H, 6);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  // Ball
+  ctx.fillStyle  = '#fff';
+  ctx.shadowColor = '#fff';
+  ctx.shadowBlur  = 16;
+  ctx.beginPath();
+  ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI*2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+}
+
+function loop() {
+  update();
+  if (running && !over) rafId = requestAnimationFrame(loop);
+}
+
+resetState();
+</script>
+
+</body>
+</html>
